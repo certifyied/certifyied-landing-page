@@ -1872,7 +1872,9 @@ export function ContactForm() {
                     onChange={e => setNewUserRole(e.target.value)}
                     className="w-full h-10 px-3 bg-white border border-slate-200 rounded-xl text-sm"
                   >
+                    <option value="client">Client</option>
                     <option value="blogger">Blogger</option>
+                    <option value="sales">Sales</option>
                     <option value="developer">Developer</option>
                     <option value="admin">Admin</option>
                   </select>
@@ -1919,12 +1921,33 @@ export function ContactForm() {
                     <tr key={user.id || user.email} className="hover:bg-slate-50/50 transition">
                       <td className="px-6 py-4 font-mono text-slate-900">{user.email}</td>
                       <td className="px-6 py-4">
-                        <span className="capitalize px-2 py-0.5 rounded-full text-xs bg-slate-100 font-semibold text-slate-700">
+                        <span className={`capitalize px-2.5 py-1 rounded-full text-xs font-semibold ${
+                          user.role === 'admin' ? 'bg-purple-100 text-purple-700' :
+                          user.role === 'client' ? 'bg-emerald-100 text-emerald-800' :
+                          user.role === 'sales' ? 'bg-blue-100 text-blue-700' :
+                          'bg-slate-100 text-slate-700'
+                        }`}>
                           {user.role}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-xs text-slate-600">
-                        {user.projects?.name || "Global (All Projects)"}
+                      <td className="px-6 py-4 text-xs font-medium text-slate-700">
+                        {user.projects?.name ? (
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 text-slate-800">
+                            {user.projects.name}
+                          </span>
+                        ) : projects.find(p => p.id === user.project_id)?.name ? (
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 text-slate-800">
+                            {projects.find(p => p.id === user.project_id)?.name}
+                          </span>
+                        ) : user.project_id ? (
+                          <span className="font-mono text-slate-500">
+                            {user.project_id.slice(0, 8)}...
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 italic">
+                            {user.role === 'sales' ? 'Global (Sales / Autodialer)' : 'Global (All Projects)'}
+                          </span>
+                        )}
                       </td>
                       <td className="px-6 py-4 text-right">
                         <button
