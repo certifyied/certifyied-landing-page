@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight, Mail, CheckCircle2, RefreshCw } from "lucide-react";
 import anotherCertifyiedLogo from "@/assets/another_certifyied_logo.png";
@@ -12,8 +12,72 @@ export default function CertLogin() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [devMagicLink, setDevMagicLink] = useState<string | null>(null);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(
+    import.meta.env.VITE_TURNSTILE_SITE_KEY || null
+  );
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetIdRef = useRef<string | null>(null);
 
   const apiUrl = import.meta.env.VITE_BLOG_API_URL || "https://bloggfeature.certifyied.workers.dev/adminApiBlog";
+
+  // Fetch Turnstile public config from backend if not provided via env
+  useEffect(() => {
+    if (turnstileSiteKey) return;
+    fetch(`${apiUrl}/auth/turnstile-config`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg) => {
+        if (cfg?.enabled && cfg?.siteKey) {
+          setTurnstileSiteKey(cfg.siteKey);
+        }
+      })
+      .catch(() => {});
+  }, [apiUrl, turnstileSiteKey]);
+
+  // Render Cloudflare Turnstile (interaction-only: invisible unless suspicious)
+  useEffect(() => {
+    if (!turnstileSiteKey || !turnstileContainerRef.current) return;
+
+    const renderWidget = () => {
+      const ts = (window as any).turnstile;
+      if (!ts || !turnstileContainerRef.current) return;
+      if (turnstileWidgetIdRef.current) {
+        try { ts.remove(turnstileWidgetIdRef.current); } catch {}
+      }
+      turnstileWidgetIdRef.current = ts.render(turnstileContainerRef.current, {
+        sitekey: turnstileSiteKey,
+        appearance: "interaction-only",
+        theme: "light",
+        callback: (token: string) => setTurnstileToken(token),
+        "expired-callback": () => setTurnstileToken(null),
+        "error-callback": () => setTurnstileToken(null),
+      });
+    };
+
+    if ((window as any).turnstile) {
+      renderWidget();
+      return;
+    }
+
+    const existingScript = document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]');
+    if (existingScript) {
+      existingScript.addEventListener("load", renderWidget);
+      return () => existingScript.removeEventListener("load", renderWidget);
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    script.async = true;
+    script.defer = true;
+    script.onload = renderWidget;
+    document.head.appendChild(script);
+
+    return () => {
+      if (turnstileWidgetIdRef.current && (window as any).turnstile) {
+        try { (window as any).turnstile.remove(turnstileWidgetIdRef.current); } catch {}
+      }
+    };
+  }, [turnstileSiteKey]);
 
   // 1. Auto-verify magic link from URL parameters OR check existing active session
   useEffect(() => {
@@ -114,7 +178,8 @@ export default function CertLogin() {
         body: JSON.stringify({ 
           email: activeEmail, 
           redirectUrl, 
-          portalType: "certlogin" 
+          portalType: "certlogin",
+          turnstileToken: turnstileToken || undefined,
         }),
       });
 
@@ -131,9 +196,17 @@ export default function CertLogin() {
         }
       } else {
         toast.error(data.error || "Unauthorized email address or login failed.");
+        if (turnstileWidgetIdRef.current && (window as any).turnstile) {
+          try { (window as any).turnstile.reset(turnstileWidgetIdRef.current); } catch {}
+          setTurnstileToken(null);
+        }
       }
     } catch (err: any) {
       toast.error(`Login error: ${err?.message || "Unable to reach authentication server."}`);
+      if (turnstileWidgetIdRef.current && (window as any).turnstile) {
+        try { (window as any).turnstile.reset(turnstileWidgetIdRef.current); } catch {}
+        setTurnstileToken(null);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -181,6 +254,11 @@ export default function CertLogin() {
                 className="w-full px-4 py-3 rounded-md bg-slate-50 border border-slate-300 text-slate-900 text-sm font-medium placeholder:text-slate-400 focus:outline-none focus:border-[#009e60] focus:bg-white transition-colors"
               />
             </div>
+
+            {/* Cloudflare Turnstile (invisible unless suspicious) */}
+            {turnstileSiteKey && (
+              <div ref={turnstileContainerRef} className="flex justify-center" />
+            )}
 
             {/* Outline Only Button */}
             <button
