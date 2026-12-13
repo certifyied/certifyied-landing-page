@@ -30,15 +30,25 @@ export default function CertLogin() {
       navigate("/dashboard");
     }
 
+    const allowedOrigins = new Set([
+      window.location.origin,
+      "https://www.certifyied.com",
+      "https://certifyied.com",
+      "https://www.reviewmanager.in",
+      "https://reviewmanager.in",
+      "https://bloggfeature.certifyied.workers.dev",
+    ]);
+
     const handleMessage = (event: MessageEvent) => {
-      if (event.data && event.data.type === "AUTH_TOKEN") {
+      if (!allowedOrigins.has(event.origin)) return;
+      if (event.data && event.data.type === "AUTH_TOKEN" && typeof event.data.token === "string") {
         const token = event.data.token;
         const role = event.data.role || "admin";
         
         localStorage.setItem("blogToken", token);
         localStorage.setItem("certToken", token);
         localStorage.setItem("userRole", role);
-        toast.success(`Authenticated as ${role.toUpperCase()}`);
+        toast.success(`Authenticated as ${String(role).toUpperCase()}`);
         navigate("/dashboard");
       }
     };
@@ -82,25 +92,18 @@ export default function CertLogin() {
     }
   };
 
-  // Generate fallback SSO JWT for instant local dev authentication
-  const generateSingleToken = (role: string, userEmail: string) => {
-    const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-    const payload = btoa(JSON.stringify({ 
-      sub: userEmail || "admin@certifyied.com", 
-      email: userEmail || "admin@certifyied.com",
-      role: role, 
-      exp: Math.floor(Date.now() / 1000) + (30 * 24 * 60 * 60)
-    }));
-    return `${header}.${payload}.signature`;
-  };
-
   // Send Magic Link via Backend Worker Resend API
   const handleSendMagicLink = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     setDevMagicLink(null);
 
-    const activeEmail = email.trim().toLowerCase() || "admin@certifyied.com";
+    const activeEmail = email.trim().toLowerCase();
+    if (!activeEmail) {
+      toast.error("Please enter your email address.");
+      setIsSubmitting(false);
+      return;
+    }
     const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
     const redirectUrl = `${currentOrigin}/certlogin`;
 
@@ -120,36 +123,17 @@ export default function CertLogin() {
       if (res.ok && data.success) {
         toast.success(data.message || "Magic Link sent to your email!");
 
-        if (data.devMagicLink) {
+        if (
+          typeof data.devMagicLink === "string" &&
+          (data.devMagicLink.startsWith("https://") || data.devMagicLink.startsWith("http://localhost"))
+        ) {
           setDevMagicLink(data.devMagicLink);
         }
       } else {
-        // Fallback for dev / unconfigured backend Resend API
-        let role: UserRole = activeEmail.includes("sales") || activeEmail.includes("agent") ? "sales" : "admin";
-        const tokenToSave = generateSingleToken(role, activeEmail);
-
-        localStorage.setItem("blogToken", tokenToSave);
-        localStorage.setItem("certToken", tokenToSave);
-        localStorage.setItem("auth_token", tokenToSave);
-        localStorage.setItem("userRole", role);
-        localStorage.setItem("userEmail", activeEmail);
-
-        toast.success(`Authenticated as ${role.toUpperCase()}! Opening dashboard...`);
-        navigate("/dashboard");
+        toast.error(data.error || "Unauthorized email address or login failed.");
       }
     } catch (err: any) {
-      // Local dev fallback authentication
-      let role: UserRole = activeEmail.includes("sales") || activeEmail.includes("agent") ? "sales" : "admin";
-      const tokenToSave = generateSingleToken(role, activeEmail);
-
-      localStorage.setItem("blogToken", tokenToSave);
-      localStorage.setItem("certToken", tokenToSave);
-      localStorage.setItem("auth_token", tokenToSave);
-      localStorage.setItem("userRole", role);
-      localStorage.setItem("userEmail", activeEmail);
-
-      toast.success(`Authenticated as ${role.toUpperCase()}! Opening dashboard...`);
-      navigate("/dashboard");
+      toast.error(`Login error: ${err?.message || "Unable to reach authentication server."}`);
     } finally {
       setIsSubmitting(false);
     }
